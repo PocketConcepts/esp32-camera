@@ -162,6 +162,7 @@ static int set_pixformat(sensor_t *sensor, pixformat_t pixformat)
         break;
 
     case PIXFORMAT_YUV422:
+    case PIXFORMAT_GRAYSCALE:   // YUV with Y first: the S3 keeps every even byte
         write_reg(sensor->slv_addr, 0xfe, 0x00);
         ret = set_reg_bits(sensor->slv_addr, P0_OUTPUT_FORMAT, 0, 0x1f, 2); //yuv422
         break;
@@ -335,6 +336,24 @@ static int set_colorbar(sensor_t *sensor, int enable)
     return ret;
 }
 
+// Auto exposure target (page 1 0x13), 0x40 by default, 0x10 a level. On the
+// frame mean: 0x20 gives ~95, 0x40 ~155, 0x60 ~178 (after the gamma).
+static int set_ae_level(sensor_t *sensor, int level)
+{
+    int target = 0x40 + level * 0x10;
+    if (target < 0x10) target = 0x10;
+    if (target > 0xf0) target = 0xf0;
+
+    int ret = write_reg(sensor->slv_addr, 0xfe, 0x01);
+    ret |= write_reg(sensor->slv_addr, 0x13, target);
+    ret |= write_reg(sensor->slv_addr, 0xfe, 0x00);
+    if (ret == 0) {
+        sensor->status.ae_level = level;
+        ESP_LOGD(TAG, "Set ae_level to: %d", level);
+    }
+    return ret;
+}
+
 static int get_reg(sensor_t *sensor, int reg, int mask)
 {
     int ret = 0;
@@ -403,16 +422,6 @@ static int init_status(sensor_t *sensor)
     return 0;
 }
 
-static int set_dummy(sensor_t *sensor, int val)
-{
-    ESP_LOGW(TAG, "Unsupported");
-    return -1;
-}
-static int set_gainceiling_dummy(sensor_t *sensor, gainceiling_t val)
-{
-    ESP_LOGW(TAG, "Unsupported");
-    return -1;
-}
 
 int esp32_camera_gc2145_detect(int slv_addr, sensor_id_t *id)
 {
@@ -430,41 +439,43 @@ int esp32_camera_gc2145_detect(int slv_addr, sensor_id_t *id)
     return 0;
 }
 
+// Settings this driver doesn't implement are NULL, not stubs, so callers can
+// tell and skip them
 int esp32_camera_gc2145_init(sensor_t *sensor)
 {
     sensor->init_status = init_status;
     sensor->reset = reset;
     sensor->set_pixformat = set_pixformat;
     sensor->set_framesize = set_framesize;
-    sensor->set_contrast = set_dummy;
-    sensor->set_brightness = set_dummy;
-    sensor->set_saturation = set_dummy;
-    sensor->set_sharpness = set_dummy;
-    sensor->set_denoise = set_dummy;
-    sensor->set_gainceiling = set_gainceiling_dummy;
-    sensor->set_quality = set_dummy;
+    sensor->set_contrast = NULL;
+    sensor->set_brightness = NULL;
+    sensor->set_saturation = NULL;
+    sensor->set_sharpness = NULL;
+    sensor->set_denoise = NULL;
+    sensor->set_gainceiling = NULL;
+    sensor->set_quality = NULL;
     sensor->set_colorbar = set_colorbar;
-    sensor->set_whitebal = set_dummy;
-    sensor->set_gain_ctrl = set_dummy;
-    sensor->set_exposure_ctrl = set_dummy;
+    sensor->set_whitebal = NULL;
+    sensor->set_gain_ctrl = NULL;
+    sensor->set_exposure_ctrl = NULL;
     sensor->set_hmirror = set_hmirror;
     sensor->set_vflip = set_vflip;
 
-    sensor->set_aec2 = set_dummy;
-    sensor->set_awb_gain = set_dummy;
-    sensor->set_agc_gain = set_dummy;
-    sensor->set_aec_value = set_dummy;
+    sensor->set_aec2 = NULL;
+    sensor->set_awb_gain = NULL;
+    sensor->set_agc_gain = NULL;
+    sensor->set_aec_value = NULL;
 
-    sensor->set_special_effect = set_dummy;
-    sensor->set_wb_mode = set_dummy;
-    sensor->set_ae_level = set_dummy;
+    sensor->set_special_effect = NULL;
+    sensor->set_wb_mode = NULL;
+    sensor->set_ae_level = set_ae_level;
 
-    sensor->set_dcw = set_dummy;
-    sensor->set_bpc = set_dummy;
-    sensor->set_wpc = set_dummy;
+    sensor->set_dcw = NULL;
+    sensor->set_bpc = NULL;
+    sensor->set_wpc = NULL;
 
-    sensor->set_raw_gma = set_dummy;
-    sensor->set_lenc = set_dummy;
+    sensor->set_raw_gma = NULL;
+    sensor->set_lenc = NULL;
 
     sensor->get_reg = get_reg;
     sensor->set_reg = set_reg;
