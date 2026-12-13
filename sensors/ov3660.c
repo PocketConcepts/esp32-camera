@@ -308,6 +308,9 @@ static int set_image_options(sensor_t *sensor)
     return ret;
 }
 
+// (PC35 12-13) 1 = the 40 MHz PLL for every JPEG size (test switch)
+int ov3660_jpeg_one_pll = 0;
+
 static int set_framesize(sensor_t *sensor, framesize_t framesize)
 {
     int ret = 0;
@@ -356,7 +359,10 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
     }
 
     if (sensor->pixformat == PIXFORMAT_JPEG) {
-        if (framesize == FRAMESIZE_QXGA || sensor->xclk_freq_hz == 16000000) {
+        // (PC35 12-13) one PLL for every JPEG size: the hi-res modes switch
+        // live 256x192 <-> QXGA on the fly, and a PLL change mid-stream is
+        // suspected of breaking the JPEG output (NO-EOI, then no frames)
+        if (ov3660_jpeg_one_pll || framesize == FRAMESIZE_QXGA || sensor->xclk_freq_hz == 16000000) {
             //40MHz SYSCLK and 10MHz PCLK
             ret = set_pll(sensor, false, 24, 1, 3, false, 0, true, 8);
         } else {
