@@ -121,9 +121,20 @@ typedef enum {
     FRAMESIZE_5MP,      // 2592x1944
     // Custom
     FRAMESIZE_CUSTOM_192X256,
+    // (PC35 12-13) panorama strips: only the band that prints, read straight
+    // from the sensor (the camera sets the window after init). Wider than
+    // tall, so the max-size checks let them through (frame_size_is_strip)
+    FRAMESIZE_STRIP_800X264,    // 3:1
+    FRAMESIZE_STRIP_800X200,    // 4:1
+    FRAMESIZE_STRIP_1600X200,   // 8:1
 
     FRAMESIZE_INVALID
 } framesize_t;
+
+static inline int frame_size_is_strip(int fs)
+{
+    return fs >= FRAMESIZE_STRIP_800X264 && fs <= FRAMESIZE_STRIP_1600X200;
+}
 
 typedef struct {
     const camera_model_t model;

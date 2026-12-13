@@ -315,7 +315,7 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
 {
     int ret = 0;
 
-    if(framesize > FRAMESIZE_QXGA){
+    if(framesize > FRAMESIZE_QXGA && !frame_size_is_strip(framesize)){
         ESP_LOGW(TAG, "Invalid framesize: %u", framesize);
         framesize = FRAMESIZE_QXGA;
     }

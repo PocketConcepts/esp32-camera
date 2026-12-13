@@ -384,7 +384,7 @@ static int set_framesize(sensor_t *sensor, framesize_t framesize)
     framesize_t old_framesize = sensor->status.framesize;
     sensor->status.framesize = framesize;
 
-    if (framesize > FRAMESIZE_5MP) {
+    if (framesize > FRAMESIZE_5MP && !frame_size_is_strip(framesize)) {
         ESP_LOGW(TAG, "Invalid framesize: %u", framesize);
         framesize = FRAMESIZE_5MP;
     }

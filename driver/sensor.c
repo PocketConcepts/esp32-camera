@@ -52,6 +52,10 @@ const resolution_info_t resolution[FRAMESIZE_INVALID] = {
     { 2592, 1944, ASPECT_RATIO_4X3   }, /* 5MP */
     //  Custom
     {  256,  192, ASPECT_RATIO_4X3   }, /* Printable Height */
+    // (PC35 12-13) panorama strips (the sensor's window is set after init)
+    {  800,  264, ASPECT_RATIO_4X3   }, /* Strip 3:1 (rows in 8s) */
+    {  800,  200, ASPECT_RATIO_4X3   }, /* Strip 4:1 */
+    { 1600,  200, ASPECT_RATIO_4X3   }, /* Strip 8:1 */
 
 };
 
