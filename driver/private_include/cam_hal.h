@@ -59,6 +59,9 @@ void cam_give_all(void);
 
 bool cam_get_available_frames(void);
 
+// (PC35) frames dropped because a copy out of the DMA ring came too late
+uint32_t cam_late_frames(void);
+
 void cam_set_psram_mode(bool enable);
 bool cam_get_psram_mode(void);
 

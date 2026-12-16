@@ -504,7 +504,15 @@ static bool ll_cam_calc_rgb_dma(cam_obj_t *cam){
     size_t dma_half_buffer_min = node_size * nodes_per_line;
 
     // Calculate max EOF size divisible by node size
-    size_t dma_half_buffer = (dma_half_buffer_max / dma_half_buffer_min) * dma_half_buffer_min;
+    // (PC35, 12-16) copy mode: the ring in quarters or smaller, not halves.
+    // The task has until the DMA comes round to a slot again to copy it out:
+    // with two slots that was one slot's time (~1 ms in a colour strip mode),
+    // with more, smaller ones most of the ring's. More EOFs, each shorter.
+    size_t dma_chunk_max = dma_half_buffer_max;
+    if (!cam->psram_mode && dma_half_buffer_min <= dma_half_buffer_max / 2) {
+        dma_chunk_max = dma_half_buffer_max / 2;
+    }
+    size_t dma_half_buffer = (dma_chunk_max / dma_half_buffer_min) * dma_half_buffer_min;
 
     // Adjust EOF size so that height will be divisible by the number of lines in each EOF
     size_t lines_per_half_buffer = dma_half_buffer / line_width;

@@ -258,9 +258,28 @@ static bool cam_get_next_frame(int * frame_pos)
     return false;
 }
 
+// (PC35, 12-16) Copy mode (no PSRAM DMA): the DMA fills a ring of
+// dma_half_buffer_cnt slots in internal RAM and cam_task copies each one out
+// on its EOF. A copy that starts late finds its slot already refilled by a
+// later part of the frame: the frame still has every byte, so nothing else
+// notices, but some of its rows come from further down (a colour strip frame
+// has 2 slots of 6 lines, about 1 ms to copy each). The EOFs the DMA has
+// finished, counted in the interrupt, tell when a copy was too late.
+static volatile uint32_t s_isr_eofs = 0;
+static uint32_t s_frame_eof_base = 0;
+static bool s_frame_late = false;
+static uint32_t s_late_frames = 0;
+
+uint32_t cam_late_frames(void)
+{
+    return s_late_frames;
+}
+
 static bool cam_start_frame(int * frame_pos)
 {
     if (cam_get_next_frame(frame_pos)) {
+        s_frame_eof_base = s_isr_eofs;
+        s_frame_late = false;
         if(ll_cam_start(cam_obj, *frame_pos)){
             // Vsync the frame manually
             ll_cam_do_vsync(cam_obj);
@@ -275,6 +294,9 @@ static bool cam_start_frame(int * frame_pos)
 
 void IRAM_ATTR ll_cam_send_event(cam_obj_t *cam, cam_event_t cam_event, BaseType_t * HPTaskAwoken)
 {
+    if (cam_event == CAM_IN_SUC_EOF_EVENT) {
+        s_isr_eofs++;
+    }
     if (xQueueSendFromISR(cam->event_queue, (void *)&cam_event, HPTaskAwoken) != pdTRUE) {
         ll_cam_stop(cam);
         cam->state = CAM_STATE_IDLE;
@@ -330,6 +352,11 @@ static void cam_task(void *arg)
                             &frame_buffer_event->buf[frame_buffer_event->len],
                             &cam_obj->dma_buffer[(cnt % cam_obj->dma_half_buffer_cnt) * cam_obj->dma_half_buffer_size],
                             cam_obj->dma_half_buffer_size);
+                        // (PC35) chunk cnt's slot is refilled by chunk cnt + slots, which
+                        // starts once the DMA has finished cnt + slots chunks
+                        if (s_isr_eofs - s_frame_eof_base >= (uint32_t) cnt + cam_obj->dma_half_buffer_cnt) {
+                            s_frame_late = true;
+                        }
                     } else {
                         // stop if the next DMA copy would exceed the framebuffer slot
                         // size, since we're called only after the copy occurs
@@ -413,6 +440,15 @@ static void cam_task(void *arg)
                         }
 
                         cam_obj->frames[frame_pos].en = 0;
+
+                        // (PC35) a copy came too late: rows of the frame were overwritten
+                        if (!cam_obj->psram_mode && s_frame_late) {
+                            cam_obj->frames[frame_pos].en = 1;
+                            if (++s_late_frames <= 3 || s_late_frames % 100 == 0) {
+                                ESP_CAMERA_ETS_PRINTF(DRAM_STR("cam_hal: FB-LATE: a copy fell behind the DMA, frame dropped (%u so far)\r\n"),
+                                                      (unsigned) s_late_frames);
+                            }
+                        }
 
                         if (cam_obj->psram_mode) {
                             if (cam_obj->jpeg_mode) {
@@ -657,9 +693,11 @@ esp_err_t cam_config(const camera_config_t *config, framesize_t frame_size, uint
     // With only two half buffers this was 1 slot: a VSYNC that came while the
     // task was still copying the last half buffer overflowed it, which stops
     // the camera. A few spare slots cost nothing.
-    size_t queue_size = cam_obj->dma_half_buffer_cnt - 1;
-    if (queue_size < 4) {
-        queue_size = 4;
+    // (PC35, 12-16) and room for the whole ring's EOFs plus VSYNCs: a task
+    // running late then finds its events, not a stopped camera
+    size_t queue_size = cam_obj->dma_half_buffer_cnt + 4;
+    if (queue_size < 8) {
+        queue_size = 8;
     }
     cam_obj->event_queue = xQueueCreate(queue_size, sizeof(cam_event_t));
     CAM_CHECK_GOTO(cam_obj->event_queue != NULL, "event_queue create failed", err);
@@ -676,7 +714,11 @@ esp_err_t cam_config(const camera_config_t *config, framesize_t frame_size, uint
 
 
 #if CONFIG_CAMERA_CORE0
-    xTaskCreatePinnedToCore(cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 2, &cam_obj->task_handle, 0);
+    // (PC35, 12-16) above the Wi-Fi task (configMAX_PRIORITIES - 2, also on
+    // core 0): at the same priority a busy Wi-Fi link kept the copies waiting
+    // and the DMA ring overran (43 % of colour strip frames torn while the
+    // phone streamed). Each copy is short, so Wi-Fi only waits a moment.
+    xTaskCreatePinnedToCore(cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 1, &cam_obj->task_handle, 0);
 #elif CONFIG_CAMERA_CORE1
     xTaskCreatePinnedToCore(cam_task, "cam_task", CAM_TASK_STACK, NULL, configMAX_PRIORITIES - 2, &cam_obj->task_handle, 1);
 #else
