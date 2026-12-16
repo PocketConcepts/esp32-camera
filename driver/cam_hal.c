@@ -494,6 +494,10 @@ static lldesc_t * allocate_dma_descriptors(uint32_t count, uint16_t size, uint8_
     return dma;
 }
 
+// (PC35) the DMA buffer kept between inits (see cam_dma_config)
+static uint8_t *s_kept_dma_buffer = NULL;
+static size_t s_kept_dma_size = 0;
+
 static esp_err_t cam_dma_config(const camera_config_t *config)
 {
     bool ret = ll_cam_dma_sizes(cam_obj);
@@ -560,7 +564,18 @@ static esp_err_t cam_dma_config(const camera_config_t *config)
     }
 
     if (!cam_obj->psram_mode) {
-        cam_obj->dma_buffer = (uint8_t *)heap_caps_malloc(cam_obj->dma_buffer_size * sizeof(uint8_t), MALLOC_CAP_DMA);
+        // (PC35, 12-16) the DMA buffer is kept from one init to the next and
+        // used again when it's big enough: freed and taken again, another
+        // user of internal RAM (Wi-Fi) could split it up between the two and
+        // the camera couldn't start again (a live-size change with Wi-Fi on)
+        if (s_kept_dma_buffer && s_kept_dma_size >= cam_obj->dma_buffer_size) {
+            cam_obj->dma_buffer = s_kept_dma_buffer;
+        } else {
+            free(s_kept_dma_buffer);
+            s_kept_dma_buffer = (uint8_t *)heap_caps_malloc(cam_obj->dma_buffer_size * sizeof(uint8_t), MALLOC_CAP_DMA);
+            s_kept_dma_size = s_kept_dma_buffer ? cam_obj->dma_buffer_size : 0;
+            cam_obj->dma_buffer = s_kept_dma_buffer;
+        }
         if(NULL == cam_obj->dma_buffer) {
             ESP_LOGE(TAG,"%s(%d): DMA buffer %d Byte malloc failed, the current largest free block:%d Byte", __FUNCTION__, __LINE__,
                      (int) cam_obj->dma_buffer_size, (int) heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
@@ -698,7 +713,7 @@ esp_err_t cam_deinit(void)
     if (cam_obj->dma) {
         free(cam_obj->dma);
     }
-    if (cam_obj->dma_buffer) {
+    if (cam_obj->dma_buffer && cam_obj->dma_buffer != s_kept_dma_buffer) {
         free(cam_obj->dma_buffer);
     }
     if (cam_obj->frames) {
