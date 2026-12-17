@@ -275,6 +275,11 @@ esp_err_t esp_camera_reconfigure(const camera_config_t *config);
 bool esp_camera_get_psram_mode(void);
 
 
+/**
+ * (PC35 12-17) JPEG frame buffer size for the next init, bytes; 0 = CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE
+ */
+extern size_t cam_jpeg_frame_size;
+
 #ifdef __cplusplus
 }
 #endif

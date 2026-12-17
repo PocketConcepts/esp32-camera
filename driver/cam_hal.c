@@ -54,6 +54,7 @@
 #define CAM_TASK_STACK             (4*1024)
 #endif
 
+size_t cam_jpeg_frame_size = 0;     // (PC35 12-17) 0 = CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE
 static const char *TAG = "cam_hal";
 static cam_obj_t *cam_obj = NULL;
 #if defined(CONFIG_CAMERA_PSRAM_DMA)
@@ -679,7 +680,10 @@ esp_err_t cam_config(const camera_config_t *config, framesize_t frame_size, uint
 #ifdef CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE_AUTO
         cam_obj->recv_size = cam_obj->width * cam_obj->height / 5;
 #else
-        cam_obj->recv_size = CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE;
+        // (PC35 12-17) cam_jpeg_frame_size, when set, in place of the config's
+        // size: smaller buffers for a stream (the 3MP size's two 1.5 MB blocks
+        // stopped fitting in PSRAM after a few restarts)
+        cam_obj->recv_size = cam_jpeg_frame_size ? cam_jpeg_frame_size : CONFIG_CAMERA_JPEG_MODE_FRAME_SIZE;
 #endif
         cam_obj->fb_size = cam_obj->recv_size;
     } else {
